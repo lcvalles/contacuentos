@@ -22,6 +22,14 @@ body{font-family:"DM Sans",system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica 
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
 .hidden{display:none!important}
+#printArea{display:none}
+@media print{
+  @page{margin:8mm}
+  body{background:#fff}
+  body>*:not(#printArea){display:none!important}
+  #printArea{display:block!important;text-align:center}
+  #printArea img{max-width:100%;max-height:96vh;object-fit:contain}
+}
 .sync-badge{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;padding:6px 10px;border-radius:999px;background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.35);color:#fff;white-space:nowrap}
 .sync-badge::before{content:"";width:8px;height:8px;border-radius:50%;background:#ccc}
 .sync-badge.ok::before{background:#3ddc84}.sync-badge.saving::before{background:#ffd43b}.sync-badge.err::before{background:#fff;box-shadow:0 0 0 2px #d92d3a}
@@ -203,6 +211,7 @@ footer{max-width:1400px;margin:0 auto;padding:6px 16px 30px;color:var(--muted);f
     <div class="top-actions">
       <span class="sync-badge" id="sync" title="Estado de la base de datos">Local</span>
       <button class="btn btn-yellow" id="btnExportPng">📲 Imagen para WhatsApp</button>
+      <button class="btn btn-light" id="btnPrint">🖨️ Imprimir</button>
       <button class="btn btn-light" id="btnImport">📋 Importar lista</button>
       <button class="btn btn-light" id="btnData">💾 Datos y respaldo</button>
       <button class="btn btn-light" id="btnSettings">⚙️ Ajustes</button>
@@ -330,7 +339,9 @@ const FIREBASE_CONFIG = {
 let db=null, USE_FB=false, _lastPush=0, _saveT=null, _unsub=null;
 try{ firebase.initializeApp(FIREBASE_CONFIG); db=firebase.firestore(); USE_FB=true; }
 catch(e){ console.warn("Firebase off:",e); }
-const fbDoc = () => db.collection("rifas").doc("solidaria");
+// Las reglas de Firestore solo permiten 'productivity' y 'yuli': guardamos ahí en un doc propio.
+const fbDoc = () => db.collection("productivity").doc("rifa_solidaria");
+let _remoteReady=false; // no subir nada hasta haber leído la base (evita pisar datos remotos)
 
 function applyData(d){
   if(!d || !Array.isArray(d.buyers)) return false;
@@ -345,16 +356,17 @@ function snapshotData(){
 }
 function writeLocal(d){ try{ localStorage.setItem(STORE_KEY, JSON.stringify(d)); }catch(e){ toast("⚠️ No se pudo guardar en el navegador: "+e.message,"err"); } }
 function load(){
-  try{ const raw = localStorage.getItem(STORE_KEY); if(raw) applyData(JSON.parse(raw)); else if(!USE_FB) applySeed(); }
+  try{ const raw = localStorage.getItem(STORE_KEY); if(raw) applyData(JSON.parse(raw)); if(!state.buyers.length) applySeed(); }
   catch(e){ console.error(e); toast("No se pudieron leer los datos guardados","err"); }
 }
 function save(){
   writeLocal(snapshotData());
   if(!USE_FB){ setSync("local"); return; }
+  if(!_remoteReady){ setSync("err"); syncRemote(); return; }
   setSync("saving"); clearTimeout(_saveT); _saveT=setTimeout(pushNow,400);
 }
 function pushNow(){
-  if(!USE_FB) return;
+  if(!USE_FB || !_remoteReady) return;
   const d=snapshotData(); _lastPush=d._savedAt;
   fbDoc().set(d).then(()=>setSync("ok")).catch(e=>{ console.warn("push",e); setSync("err"); toast("⚠️ No se pudo guardar en la base de datos: "+e.message,"err"); });
 }
@@ -362,8 +374,9 @@ function syncRemote(){
   if(!USE_FB){ setSync("local"); return; }
   setSync("saving");
   fbDoc().get().then(snap=>{
+    _remoteReady=true;
     if(snap.exists){ const d=snap.data(); _lastPush=d._savedAt||0; if(applyData(d)){ writeLocal(d); dropTakenSelection(); renderAll(); } }
-    else { if(!state.buyers.length) applySeed(); pushNow(); renderAll(); }   // primera vez: sube lo de este navegador o la precarga
+    else { if(!state.buyers.length) applySeed(); writeLocal(snapshotData()); pushNow(); renderAll(); }   // primera vez: sube lo de este navegador o la precarga
     setSync("ok"); listenRemote();
   }).catch(e=>{ console.warn("get",e); setSync("err"); toast("Sin conexión con la base de datos: se guarda solo en este navegador","err"); });
 }
@@ -806,6 +819,17 @@ async function renderPng(){
     g.drawImage(stk, x+(w-sw)/2, y+(h-sh)/2, sw, sh); }
   return c;
 }
+// Imprime la misma imagen que se exporta (buses incluidos, sin puntos rojos de pendiente)
+async function printPoster(){
+  try{
+    const url=(await renderPng()).toDataURL("image/png");
+    let pa=document.getElementById("printArea");
+    if(!pa){ pa=document.createElement("div"); pa.id="printArea"; document.body.appendChild(pa); }
+    pa.innerHTML='<img alt="Rifa Solidaria">'; const img=pa.querySelector("img"); img.src=url;
+    try{ await img.decode(); }catch(_){}
+    window.print();
+  }catch(e){ toast("No se pudo preparar la impresión: "+e.message,"err"); }
+}
 async function exportPng(){
   try{
     toast("Generando imagen 1080 × 1920…");
@@ -959,7 +983,7 @@ function ask(title,msg,okText="Aceptar",danger=false,altText=null){
 function toast(msg,type=""){ const t=document.createElement("div"); t.className="toast "+type; t.textContent=msg; $("#toasts").appendChild(t); setTimeout(()=>t.remove(), type==="err"?5200:2800); }
 
 /* ==================== Wiring ==================== */
-$("#btnExportPng").onclick=exportPng; $("#btnImport").onclick=openImport; $("#btnData").onclick=openData; $("#btnSettings").onclick=openSettings; $("#btnNew").onclick=()=>openBuyerForm(null,[...selection]);
+$("#btnExportPng").onclick=exportPng; $("#btnPrint").onclick=printPoster;$("#btnImport").onclick=openImport; $("#btnData").onclick=openData; $("#btnSettings").onclick=openSettings; $("#btnNew").onclick=()=>openBuyerForm(null,[...selection]);
 $("#btnZoom").onclick=()=>{ const p=$("#poster"); p.classList.toggle("zoom"); $("#btnZoom").textContent=p.classList.contains("zoom")?"🔍 Tamaño normal":"🔍 Ampliar cuadrícula";
   if(p.classList.contains("zoom")){ const w=$("#posterWrap"); w.style.maxHeight="70vh"; requestAnimationFrame(()=>{ const c=getCells(); w.scrollTop=c[0].y*p.offsetHeight-10; w.scrollLeft=c[0].x*p.offsetWidth-10; }); } else $("#posterWrap").style.maxHeight=""; };
 $("#btnPreview").onclick=()=>{ const p=$("#poster"); p.classList.toggle("export-look"); $("#btnPreview").textContent=p.classList.contains("export-look")?"👁️ Vista de administración":"👁️ Vista como exportada"; };
