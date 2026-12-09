@@ -849,7 +849,8 @@ function exportTxt(){
   const rows=[...state.buyers].sort((a,b)=>a.name.localeCompare(b.name,"es"));
   const paid=rows.filter(b=>b.status==="pagado"), pend=rows.filter(b=>b.status!=="pagado");
   const nPaid=paid.reduce((s,b)=>s+b.numbers.length,0), nPend=pend.reduce((s,b)=>s+b.numbers.length,0);
-  const line=b=>[b.name, b.numbers.map(pad).join(", "), money(b.numbers.length*price), b.status==="pagado"?("Pagado"+(b.payDate?" "+fmtDate(b.payDate):"")):"Pendiente", b.notes].filter(Boolean).join(" — ");
+  // Por línea solo nombre, números y quién vendió: estado y valores ya van en el título de cada grupo
+  const line=b=>[b.name, b.numbers.map(pad).join(", "), b.notes].filter(Boolean).join(" — ");
   L.push(`${RIFA.name.toUpperCase()} · ${RIFA.loteria} · ${RIFA.fecha}`);
   L.push(`Lista al ${fmtDate(today())} · ${rows.length} compradores · ${nPaid+nPend} números vendidos · ${100-nPaid-nPend} libres`,"");
   L.push(`PAGADOS (${paid.length} personas · ${nPaid} números · ${money(nPaid*price)})`); paid.forEach(b=>L.push("  "+line(b))); L.push("");
