@@ -87,6 +87,8 @@ main{max-width:1400px;margin:0 auto;padding:16px;display:grid;grid-template-colu
 /* Selection bar */
 .selbar{margin-top:12px;border:2px dashed #cfe9db;background:var(--green-bg);border-radius:14px;padding:12px}
 .selbar.empty{border-color:var(--line);background:#faf7f2}
+/* Con números seleccionados, la barra queda fija abajo para que se vea el botón de registrar */
+.selbar:not(.empty){position:sticky;bottom:10px;z-index:25;border-style:solid;border-color:var(--green);box-shadow:0 8px 24px rgba(0,0,0,.18)}
 .selbar p{margin:0 0 8px;font-size:14px}
 .selbar .row{display:flex;gap:8px;flex-wrap:wrap}
 
